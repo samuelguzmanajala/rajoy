@@ -1,0 +1,10 @@
+{
+  "name": "rajoy",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Silencio, silencio, silencio... y de repente Rajoy.",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

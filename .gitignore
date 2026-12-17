@@ -1,0 +1,7 @@
+node_modules/
+.playwright-mcp/
+.impeccable/
+
+# Los audios se quedan en cada equipo
+sonidos/*
+!sonidos/.gitkeep

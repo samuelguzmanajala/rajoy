@@ -1,0 +1,243 @@
+@font-face {
+  font-family: "Sansita Swashed";
+  src: url("/fonts/sansita-swashed.woff2") format("woff2");
+  font-weight: 300 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Asap";
+  src: url("/fonts/asap.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* Un solo tema: azul de sala en silencio, rojo mientras suena algo. */
+:root {
+  --sala: #1c2f9c;
+  --hueco: #13217a;
+  --texto: #fff4dc;
+  --suave: #cdd5ff;
+  --oro: #ffc933;
+  --madera: #edc788;
+  --tinta: #33200c;
+  --salida: cubic-bezier(.23, 1, .32, 1);
+  color-scheme: dark;
+  accent-color: var(--oro);
+  scrollbar-color: var(--madera) transparent;
+}
+.sonando {
+  --sala: #bf2219;
+  --hueco: #8f130c;
+  --suave: #ffe0d2;
+}
+
+* { box-sizing: border-box; margin: 0; }
+::selection { background: var(--oro); color: var(--tinta); }
+:focus-visible { outline: 3px solid var(--oro); outline-offset: 3px; }
+[hidden] { display: none !important; }
+.oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+body {
+  background: var(--sala);
+  color: var(--texto);
+  font: 450 1.0625rem/1.5 "Asap", sans-serif;
+  caret-color: var(--oro);
+  transition: background-color 900ms var(--salida);
+}
+/* El rojo entra de golpe, como el sonido, y se va despacio. */
+.sonando body { transition-duration: 90ms; }
+button, input, select { font: inherit; color: inherit; }
+button, label, select { cursor: pointer; }
+
+.sala {
+  display: grid;
+  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+}
+main {
+  grid-area: 1 / 1;
+  padding: clamp(1.5rem, 3.4vw, 4rem);
+  padding-left: max(clamp(1.5rem, 3.4vw, 4rem), (100vw - 120rem) / 2);
+  padding-right: 0;
+}
+.escenario {
+  grid-area: 1 / 2;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+}
+#bombo { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
+
+#contador {
+  display: flex;
+  margin-left: -.03em;
+  font: 800 clamp(5.5rem, 13vw, 12.5rem)/.95 "Sansita Swashed", sans-serif;
+}
+#contador span { width: .56em; text-align: center; }
+#contador .puntos { width: .3em; }
+#contador.largo { font-size: clamp(4rem, 8.6vw, 8.5rem); }
+#estado { margin-top: .9rem; max-width: 34rem; font-size: 1.1875rem; text-wrap: balance; }
+
+.acciones { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: 1.5rem; }
+.principal, .secundario {
+  min-height: 3rem;
+  padding: 0 1.5rem;
+  border: 2px solid var(--oro);
+  border-radius: 99px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: transform 140ms var(--salida), background-color 160ms ease, color 160ms ease;
+}
+.principal { min-width: 8.5rem; background: var(--oro); color: var(--tinta); }
+.secundario { background: none; }
+.principal:active, .secundario:active, .cuenta:active, .ritmo:active, .tipo:active { transform: scale(.97); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.volumen { display: flex; align-items: center; gap: .6rem; }
+.volumen input { width: 6rem; }
+
+fieldset { min-width: 0; margin-top: 2.1rem; padding: 0; border: 0; }
+legend { padding: 0; margin-bottom: .7rem; font-weight: 700; }
+.fila { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.fila + .fila { margin-top: .8rem; }
+
+.ritmo, .tipo {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 2.6rem;
+  padding: 0 1.05rem;
+  border: 0;
+  border-radius: 99px;
+  background: var(--hueco);
+  transition: transform 140ms var(--salida), background-color 160ms ease, color 160ms ease;
+}
+.ritmo[aria-pressed=true], .tipo:has(:checked) { background: var(--madera); color: var(--tinta); }
+.tipo { position: relative; padding-left: .55rem; }
+.tipo input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.tipo:has(:focus-visible) { outline: 3px solid var(--oro); outline-offset: 3px; }
+.tipo:not(:has(:checked)) .bola { opacity: .45; transform: scale(.8); }
+.bola {
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: linear-gradient(#f7dcab 30%, var(--color) 30% 70%, #cfa160 70%);
+  box-shadow: inset 0 0 0 1px rgb(51 32 12 / .35);
+  transition: transform 200ms var(--salida), opacity 160ms ease;
+}
+.cuantos { font-variant-numeric: tabular-nums; opacity: .8; }
+
+.medida input, .medida select {
+  height: 2.6rem;
+  border: 0;
+  border-radius: 99px;
+  background: var(--hueco);
+}
+.medida input { width: 5rem; padding: 0 .4rem 0 1.05rem; font-variant-numeric: tabular-nums; }
+.medida select { padding: 0 .8rem; }
+.medida option { background: #13217a; color: #fff4dc; }
+.subida p { flex: 1 1 14rem; color: var(--suave); }
+
+/* Como en el sorteo: las bolas que ya conoces, ensartadas en un alambre por tipo. */
+.alambre { margin-top: 3.2rem; }
+.alambre h2 { font: 700 1.9rem/1.15 "Sansita Swashed", sans-serif; }
+.cuentas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .7rem .55rem;
+  margin-top: .9rem;
+  padding: .25rem 0 .25rem .7rem;
+  overflow: clip;
+  overflow-clip-margin: 6px;
+}
+.cuenta {
+  position: relative;
+  min-height: 2.5rem;
+  padding: .35rem 1.1rem;
+  border: 0;
+  border-radius: 1.25rem;
+  background: linear-gradient(#f9e0b2, var(--madera) 45%, #cf9f5c);
+  color: var(--tinta);
+  font-weight: 600;
+  text-align: left;
+  transition: transform 140ms var(--salida), background-color 160ms ease;
+}
+.cuenta::before, .cuenta::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1px);
+  height: 2px;
+  background: var(--oro);
+}
+.cuenta::before { right: 100%; width: .7rem; }
+.cuenta::after { left: 100%; width: 100vw; }
+.cuenta.suena { background: var(--oro); transform: scale(calc(1 + var(--nivel, 0) * .08)); transition-duration: 60ms; }
+.alambre.fuera .cuenta { background: var(--hueco); color: var(--texto); }
+.alambre.fuera .cuenta.suena { background: var(--oro); color: var(--tinta); }
+@media (hover: hover) and (pointer: fine) {
+  .secundario:hover { background: var(--oro); color: var(--tinta); }
+  .principal:hover { background: #ffd95f; }
+  .cuenta:hover:not(:active) { transform: translateY(-2px); }
+  .ritmo:hover, .tipo:hover { background: color-mix(in oklab, var(--hueco), var(--texto) 16%); }
+  .ritmo[aria-pressed=true]:hover, .tipo:has(:checked):hover { background: #f6d9a4; }
+  .cuenta.suena:hover:not(:active) { transform: scale(calc(1 + var(--nivel, 0) * .08)); }
+}
+
+#frase {
+  position: absolute;
+  inset: auto 0 clamp(1rem, 5vh, 3.5rem);
+  padding: 0 clamp(1rem, 3vw, 3rem);
+  font: 800 clamp(2rem, calc(var(--cuerpo, 5) * 1.15vw), 6.5rem)/1 "Sansita Swashed", sans-serif;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms var(--salida);
+}
+.sonando #frase { opacity: 1; transition-duration: 0s; }
+#frase span { display: inline-block; animation: caer 420ms var(--salida) both; animation-delay: var(--cuando); }
+@keyframes caer { from { opacity: 0; transform: translateY(-.55em) rotate(-5deg) scale(1.15); filter: blur(6px); } }
+
+#soltar {
+  position: absolute;
+  inset: 1.5rem;
+  display: grid;
+  place-items: end center;
+  padding: 2rem;
+  border: 3px dashed var(--oro);
+  border-radius: 1rem;
+  font: 700 2.2rem/1.1 "Sansita Swashed", sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+#etiqueta {
+  position: fixed;
+  top: 0;
+  left: 0;
+  max-width: 18rem;
+  padding: .3rem .8rem;
+  border-radius: 99px;
+  background: var(--texto);
+  color: var(--tinta);
+  font-weight: 600;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+#etiqueta.visible { opacity: 1; }
+
+@media (max-width: 60rem) {
+  .sala { display: block; }
+  .escenario { height: 46dvh; z-index: 1; background: var(--sala); transition: background-color 900ms var(--salida); }
+  .sonando .escenario { transition-duration: 90ms; }
+  main { padding: 1rem 1.25rem 4rem; }
+  #contador { font-size: clamp(5rem, 24vw, 9rem); }
+  #contador.largo { font-size: clamp(3.6rem, 17vw, 7rem); }
+  #frase { bottom: .6rem; font-size: clamp(1.6rem, calc(var(--cuerpo, 5) * 1.35vw), 4rem); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: 1ms !important; }
+  body, .escenario { transition: background-color 400ms ease !important; }
+  #frase span { animation: aparecer 200ms ease both; }
+  .cuenta, .cuenta.suena { transform: none !important; }
+}
+@keyframes aparecer { from { opacity: 0; } }
