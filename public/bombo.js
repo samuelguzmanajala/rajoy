@@ -28,6 +28,11 @@ export function crearBombo(lienzo, { alPulsar, alApuntar, nivel, quieto }) {
   const escena = new Scene()
   const camara = new PerspectiveCamera(30, 1, 0.1, 60)
   escena.environment = crearReflejos(pintor)
+  // Al dormir el portátil o reiniciarse la GPU se pierde el contexto, y con él los reflejos del oro.
+  lienzo.addEventListener('webglcontextrestored', () => {
+    escena.environment = crearReflejos(pintor)
+    despertar(1)
+  })
 
   const foco = new DirectionalLight(0xfff1d0, 2.6)
   foco.position.set(-2.6, 5, 4.2)
@@ -77,11 +82,13 @@ export function crearBombo(lienzo, { alPulsar, alApuntar, nivel, quieto }) {
     const deseadas = new Map(muestra(lista).map((b) => [b.id, b]))
     for (const bola of bolas) {
       if (deseadas.has(bola.id) && bola.estado !== 'saliendo') deseadas.delete(bola.id)
-      else if (bola.estado !== 'fuera' && bola.estado !== 'saliendo') {
+      else if (bola.estado === 'fuera') bola.suelta = true // la que está sonando no vuelve a un bombo que ya no la quiere
+      else if (bola.estado !== 'saliendo') {
         bola.estado = 'saliendo'
         bola.v.set(azar(-0.6, 0.6), azar(0, 1), azar(0.2, 1.2))
       }
     }
+    bolas = bolas.filter((b) => !b.suelta)
     let turno = 0
     for (const { id, tipo, color } of deseadas.values()) {
       mallaDe(tipo, color)
@@ -400,7 +407,7 @@ export function crearBombo(lienzo, { alPulsar, alApuntar, nivel, quieto }) {
 
   let gesto = null
   lienzo.addEventListener('pointerdown', (e) => {
-    if (gesto) return
+    if (gesto || e.button !== 0) return
     lienzo.setPointerCapture(e.pointerId)
     gesto = { puntero: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, recorrido: 0 }
   })

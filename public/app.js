@@ -16,6 +16,7 @@ const RITMOS = [
 ]
 const COLORES = ['#2a211b', '#c8281e', '#2442b8', '#17713f', '#0f6f78', '#8a2a5f', '#a84a12']
 const MINIMO_EN_ESCENA = 2500 // ms; un grito dura medio segundo y no daría tiempo ni a girar la cabeza
+const MAX_SUBIDA = 15 * 1024 * 1024 // el mismo límite que el servidor
 const FORMATOS = /\.(mp3|ogg|opus|wav|m4a|flac|webm)$/i
 
 let sonidos = []
@@ -25,8 +26,12 @@ let proximo = 0             // instante del siguiente sonido; nunca se enseña
 let silencioDesde = 0
 let ultimo = null           // para no repetir el mismo dos veces seguidas
 let turno = 0               // invalida los avisos de un sonido que ya fue sustituido
-const apagados = new Set(guardado('apagados', []))
-const colores = guardado('colores', {})
+// Lo guardado puede venir roto o de otra versión: se queda solo lo que tiene la forma esperada.
+const apagados = new Set([guardado('apagados', [])].flat().filter((t) => typeof t === 'string'))
+const colores = Object.create(null) // sin prototipo, por si una carpeta se llama __proto__
+for (const [tipo, color] of Object.entries(Object(guardado('colores', {})))) {
+  if (/^#[0-9a-f]{6}$/i.test(color)) colores[tipo] = color
+}
 
 const enBombo = () => sonidos.filter((s) => !apagados.has(s.tipo))
 const mayuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1)
@@ -36,8 +41,9 @@ for (const id of ['minUnidad', 'maxUnidad']) $(id).append(...Object.keys(UNIDADE
 $('minUnidad').value = $('maxUnidad').value = 'minutos'
 for (const id of ['min', 'minUnidad', 'max', 'maxUnidad', 'volumen']) {
   const defecto = $(id).value
-  $(id).value = guardado(id, defecto)
   const valido = () => (id === 'min' || id === 'max' ? Number($(id).value) > 0 : $(id).value !== '')
+  const leido = String(guardado(id, defecto))
+  if (id !== 'min' && id !== 'max' || Number(leido) > 0) $(id).value = leido
   if (!valido()) $(id).value = defecto
   let anterior = $(id).value
   $(id).addEventListener('change', () => {
@@ -127,6 +133,7 @@ function callar() {
 }
 
 async function sonar(sonido, alAzar = false) {
+  if (!sonido) return // una bola cuyo fichero ya no está en la lista
   const mio = ++turno
   callar()
   sonando = ultimo = sonido.id
@@ -152,10 +159,10 @@ async function sonar(sonido, alAzar = false) {
       frase.onerror = fallo
       speechSynthesis.speak(frase)
       // Chrome a veces no avisa de que la voz ha terminado; sin esto no volvería a sonar nada.
-      setTimeout(terminar, 30_000)
+      setTimeout(terminar, 30_000 + sonido.texto.length * 100)
       return anunciar(sonido, sonido.texto.length * 0.06, alAzar)
     }
-    const respuesta = await fetch('/sonidos/' + sonido.id.split('/').map(encodeURIComponent).join('/'))
+    const respuesta = await fetch('/sonidos/' + sonido.id.split('/').map(encodeURIComponent).join('/'), { signal: AbortSignal.timeout(15_000) })
     if (!respuesta.ok) throw new Error(`${respuesta.status} al pedir ${sonido.id}`)
     const buffer = await ctx.decodeAudioData(await respuesta.arrayBuffer())
     if (mio !== turno) return
@@ -169,6 +176,8 @@ async function sonar(sonido, alAzar = false) {
     }
     audio.fuente = fuente
     fuente.start()
+    // Si onended no llega (contexto suspendido, dispositivo perdido), esto evita quedarse mudo para siempre.
+    setTimeout(terminar, buffer.duration * 1000 + MINIMO_EN_ESCENA + 5000)
     anunciar(sonido, buffer.duration, alAzar)
   } catch (error) {
     fallo(error)
@@ -220,6 +229,7 @@ function sonarAlAzar() {
   const dentro = enBombo()
   const candidatos = dentro.length > 1 ? dentro.filter((s) => s.id !== ultimo) : dentro
   if (candidatos.length) sonar(candidatos[Math.floor(Math.random() * candidatos.length)], true)
+  else programar() // al encender un tipo, la espera empieza entonces y no salta al instante
 }
 
 // ---------- empezar y parar ----------
@@ -359,7 +369,7 @@ async function recorrer(entrada) {
 let subiendo = false
 async function subir(lista) {
   if (subiendo) return
-  const audios = lista.filter(({ ruta }) => FORMATOS.test(ruta) && !ruta.split('/').some((p) => p.startsWith('.')))
+  const audios = lista.filter(({ ruta }) => FORMATOS.test(ruta) && !ruta.split('/').some((p) => /^\.[^.]/.test(p)))
   if (!audios.length) {
     $('aviso').textContent = 'Ahí no hay audios. Valen mp3, ogg, opus, wav, m4a, flac y webm.'
     return
@@ -370,15 +380,21 @@ async function subir(lista) {
   const nuevos = new Map()
   let repetidos = 0
   const fallidos = []
+  const grandes = []
   for (const [i, { fichero, ruta }] of audios.entries()) {
     $('aviso').textContent = `Subiendo ${i + 1} de ${audios.length}`
     const tipo = ruta.split('/').at(-2) ?? 'varios' // la carpeta que lo contiene
+    if (fichero.size > MAX_SUBIDA) {
+      grandes.push(fichero.name)
+      continue
+    }
     try {
       await ctx.decodeAudioData(await fichero.arrayBuffer()) // si el navegador no lo entiende, no entra
       const respuesta = await fetch(`/api/sonidos/${encodeURIComponent(tipo)}/${encodeURIComponent(fichero.name)}`, { method: 'PUT', body: fichero })
-      if (respuesta.status === 409) repetidos++
-      else if (!respuesta.ok) throw new Error(await respuesta.text())
-      else nuevos.set(tipo, (nuevos.get(tipo) ?? 0) + 1)
+      if (!respuesta.ok) throw new Error(await respuesta.text())
+      const resultado = await respuesta.json() // con el nombre de tipo ya limpio, que puede no ser el de la carpeta
+      if (resultado.nuevo) nuevos.set(resultado.tipo, (nuevos.get(resultado.tipo) ?? 0) + 1)
+      else repetidos++
     } catch (error) {
       console.error(ruta, error)
       fallidos.push(fichero.name)
@@ -391,6 +407,7 @@ async function subir(lista) {
   $('aviso').textContent = [
     ...[...nuevos].map(([tipo, n]) => `${plural(n, 'sonido nuevo', 'sonidos nuevos')} en ${tipo}.`),
     repetidos && `${plural(repetidos, 'ya estaba', 'ya estaban')}.`,
+    grandes.length && `${grandes.slice(0, 3).join(', ')}${grandes.length > 3 ? ` y ${grandes.length - 3} más` : ''} ${grandes.length === 1 ? 'pasa' : 'pasan'} de 15 MB.`,
     fallidos.length && `No se ha podido con ${fallidos.slice(0, 3).join(', ')}${fallidos.length > 3 ? ` y ${fallidos.length - 3} más` : ''}.`,
   ].filter(Boolean).join(' ')
   $('subir').disabled = false

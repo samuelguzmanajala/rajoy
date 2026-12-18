@@ -17,10 +17,10 @@ toca. Funciona con la pestaña en segundo plano.
 ## Añadir sonidos
 
 Con **Subir una carpeta**, o arrastrándola a la página. Cada carpeta es un tipo; si tiene subcarpetas, cada una es el
-suyo. Se guardan en `sonidos/<tipo>/`, el nombre del fichero es el texto que se ve y nunca se pisa uno que ya exista.
+suyo. Se guardan en `sonidos/<tipo>/`, el nombre del fichero es el texto que se ve y nunca se pisa uno que ya exista: si se llama igual pero es otro, se guarda con un número detrás.
 También puedes copiarlos ahí a mano: aparecen al volver a la pestaña. Para quitar uno, borra su fichero.
 
-- Audio: `.mp3`, `.ogg`, `.opus`, `.wav`, `.m4a`, `.flac`, `.webm`, hasta 50 MB
+- Audio: `.mp3`, `.ogg`, `.opus`, `.wav`, `.m4a`, `.flac`, `.webm`, hasta 15 MB
 - `.txt` (solo a mano): una frase que lee la voz en español del navegador. En Chrome es «Google español», que necesita
   Internet
 

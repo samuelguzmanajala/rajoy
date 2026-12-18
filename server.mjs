@@ -5,7 +5,7 @@ import { extname, join, relative, sep } from 'node:path'
 const PUBLICO = join(import.meta.dirname, 'public')
 const SONIDOS = join(import.meta.dirname, 'sonidos')
 const PUERTO = Number(process.env.PORT ?? 4321)
-const MAX_SUBIDA = 50 * 1024 * 1024
+const MAX_SUBIDA = 15 * 1024 * 1024 // se decodifica entero al sonar: más grande gastaría cientos de MB
 
 const TIPOS_AUDIO = {
   '.mp3': 'audio/mpeg',
@@ -39,11 +39,14 @@ async function listarSonidos() {
     if (!entrada.isFile() || !(ext in TIPOS_AUDIO || ext === '.txt')) continue
     const ruta = join(entrada.parentPath, entrada.name)
     const id = relative(SONIDOS, ruta).split(sep).join('/')
+    // Un .txt que no se puede leer se salta: si no, tumbaría la lista entera y con ella todos los sonidos.
+    const texto = ext === '.txt' ? await readFile(ruta, 'utf8').catch(() => null) : undefined
+    if (texto === null) continue
     sonidos.push({
       id,
       nombre: entrada.name.slice(0, -ext.length),
       tipo: id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : 'varios',
-      ...(ext === '.txt' && { texto: (await readFile(ruta, 'utf8')).trim() }),
+      ...(texto !== undefined && { texto: texto.trim() }),
     })
   }
   return sonidos.sort((a, b) => a.id.localeCompare(b.id, 'es'))
@@ -57,8 +60,19 @@ function decodificar(texto) {
   }
 }
 
+// El sistema de ficheros cuenta bytes, no letras: 95 caracteres chinos ya pasan de 255.
+function recortar(texto, bytes) {
+  let recortado = ''
+  for (const letra of texto) {
+    if (Buffer.byteLength(recortado + letra) > bytes) break
+    recortado += letra
+  }
+  return recortado
+}
+
 function limpiarNombre(nombre) {
-  const limpio = nombre.normalize('NFC').replace(/[\x00-\x1f\x7f/\\:*?"<>|]/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 100)
+  const sinBordes = (texto) => texto.replace(/^[.\s]+|[.\s]+$/g, '')
+  const limpio = sinBordes(recortar(sinBordes(nombre.normalize('NFC').replace(/[\x00-\x1f\x7f/\\:*?"<>|]/g, ' ')), 200))
   if (!limpio) throw new ErrorHttp(400, 'Nombre no válido')
   return limpio
 }
@@ -68,22 +82,33 @@ async function guardarSonido(req, ruta) {
   if (partes.length !== 2) throw new ErrorHttp(400, 'Falta el tipo o el nombre')
   const ext = extname(partes[1]).toLowerCase()
   if (!(ext in TIPOS_AUDIO)) throw new ErrorHttp(415, 'No es un formato de audio admitido')
-  const carpeta = join(SONIDOS, limpiarNombre(partes[0]))
-  const fichero = limpiarNombre(partes[1].slice(0, -ext.length)) + ext
+  const tipo = limpiarNombre(partes[0])
+  const base = limpiarNombre(partes[1].slice(0, -ext.length))
+  if (Number(req.headers['content-length']) > MAX_SUBIDA) throw new ErrorHttp(413, 'Pasa de 15 MB')
 
   const trozos = []
   let total = 0
   for await (const trozo of req) {
     total += trozo.length
-    if (total > MAX_SUBIDA) throw new ErrorHttp(413, 'El fichero pasa de 50 MB')
+    if (total > MAX_SUBIDA) throw new ErrorHttp(413, 'Pasa de 15 MB')
     trozos.push(trozo)
   }
-  await mkdir(carpeta, { recursive: true })
-  try {
-    await writeFile(join(carpeta, fichero), Buffer.concat(trozos), { flag: 'wx' }) // nunca pisa uno que ya exista
-  } catch (error) {
-    throw error.code === 'EEXIST' ? new ErrorHttp(409, 'Ya existe') : error
+  const contenido = Buffer.concat(trozos)
+  await mkdir(join(SONIDOS, tipo), { recursive: true })
+  // Nunca pisa nada: si ya hay uno igual no lo duplica, y si se llama igual pero es otro le añade un número.
+  for (let n = 1; n < 100; n++) {
+    const fichero = (n === 1 ? base : `${base} (${n})`) + ext
+    const ruta = join(SONIDOS, tipo, fichero)
+    const sonido = { id: `${tipo}/${fichero}`, tipo }
+    try {
+      await writeFile(ruta, contenido, { flag: 'wx' })
+      return { ...sonido, nuevo: true }
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+      if ((await readFile(ruta).catch(() => null))?.equals(contenido)) return { ...sonido, nuevo: false }
+    }
   }
+  throw new ErrorHttp(409, 'Hay demasiados con ese nombre')
 }
 
 function responder(res, estado, tipo, cuerpo) {
@@ -96,11 +121,11 @@ async function atender(req, res) {
   // un PUT de otro origen exige un permiso CORS que no se da, y el Host frena el DNS rebinding.
   if (![`localhost:${PUERTO}`, `127.0.0.1:${PUERTO}`].includes(req.headers.host)) throw new ErrorHttp(403, 'Host no permitido')
 
-  const { pathname } = new URL(req.url, 'http://localhost')
+  const { pathname } = new URL('http://localhost' + req.url) // con req.url = '//' la forma de dos argumentos lanza
 
   if (req.method === 'PUT' && pathname.startsWith('/api/sonidos/')) {
-    await guardarSonido(req, pathname.slice('/api/sonidos/'.length))
-    return responder(res, 201, 'text/plain; charset=utf-8', 'Guardado')
+    const sonido = await guardarSonido(req, pathname.slice('/api/sonidos/'.length))
+    return responder(res, sonido.nuevo ? 201 : 200, 'application/json', JSON.stringify(sonido))
   }
   if (req.method !== 'GET') throw new ErrorHttp(405, 'Método no admitido')
 
@@ -111,7 +136,8 @@ async function atender(req, res) {
     const id = decodificar(pathname.slice('/sonidos/'.length))
     const tipo = TIPOS_AUDIO[extname(id).toLowerCase()]
     if (!tipo || !(await listarSonidos()).some((s) => s.id === id)) throw new ErrorHttp(404, 'No existe')
-    return responder(res, 200, tipo, await readFile(join(SONIDOS, id)))
+    const audio = await readFile(join(SONIDOS, id)).catch(() => { throw new ErrorHttp(404, 'No existe') })
+    return responder(res, 200, tipo, audio)
   }
 
   const ruta = join(PUBLICO, pathname === '/' ? 'index.html' : decodificar(pathname))
